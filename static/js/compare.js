@@ -2,7 +2,8 @@
 // <model>_<k>.pts: gzip of byte planes, delta-coded along the points: x, y, z (low and high byte), r, g, b, size weight.
 (function () {
   'use strict';
-  var DATA = 'static/data/', BG = [13 / 255, 16 / 255, 23 / 255], MAX_ANG = 25 * Math.PI / 180;
+  // point files come from Hugging Face; the copies next to this page are the fallback
+  var DATA = ['https://huggingface.co/MinShirley/FF4DGS/resolve/494244a609bc41b085bab70a2392c46a1ec9e8cd/project_page/', 'static/data/'], BG = [13 / 255, 16 / 255, 23 / 255], MAX_ANG = 25 * Math.PI / 180;
   var root = document.getElementById('viewer'), q = function (s) { return root.querySelector(s); };
   var canvas = q('canvas'), overlay = q('.v4d-overlay'), msg = q('.v4d-msg'), bar = q('.v4d-progress i'), hint = q('.v4d-hint');
   var slider = q('.v4d-time input'), timeOut = q('.v4d-time output'), playBtn = q('[data-act="play"]'), speedSel = q('[data-opt="speed"]'), sizeIn = q('[data-opt="size"]');
@@ -123,7 +124,11 @@
   var current = SCENES[0], started = false, loading = null, chosen = {};
   var setBtns = root.querySelectorAll('[data-set]');
 
-  function get(url, signal) { return fetch(url, { signal: signal }).then(function (r) { if (!r.ok) throw new Error(r.status + ' ' + url); return r; }); }
+  function get(path, signal, k) {
+    k = k || 0;
+    return fetch(DATA[k] + path, { signal: signal }).then(function (r) { if (!r.ok) throw new Error(r.status + ' ' + path); return r; })
+      .catch(function (e) { if (e.name === 'AbortError' || k + 1 >= DATA.length) throw e; return get(path, signal, k + 1); });
+  }
   function unpack(res, n, max) { // -> uint16 xyz for all points, then uint8 rgb + size
     if (!window.DecompressionStream) throw new Error('please update this browser');
     return new Response(res.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer().then(function (b) {
@@ -143,7 +148,7 @@
   }
   function load(scene) {
     if (loading) loading.abort();
-    var ctl = loading = new AbortController(), dir = DATA + scene.id + '/', total = 0, done = 0, firstPos = null, jobs = [], j;
+    var ctl = loading = new AbortController(), dir = scene.id + '/', total = 0, done = 0, firstPos = null, jobs = [], j;
     clearClouds(); show('Loading ' + scene.name + '…', 0);
     get(dir + 'index.json', ctl.signal).then(function (r) { return r.json(); }).then(function (json) {
       j = json;
