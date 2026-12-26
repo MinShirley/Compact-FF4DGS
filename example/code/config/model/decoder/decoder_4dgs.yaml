@@ -1,0 +1,7 @@
+name: 4dgs
+background_color: [1.0, 1.0, 1.0] # white background
+chunk_size: 10
+render_mode: RGB+ED   # RGB+D: alpha-weighted depth sum (affects depth_consis and depth metrics only)
+random_background: true   # train-mode grad renders only: random background colour per decoder call
+opacity_sh_mode: logit    # nopo4d: clamp(base * temporal marginal + SH, 0, 1)
+motion_directions: both  # forward: past times use the negated forward velocity (ignore backward)

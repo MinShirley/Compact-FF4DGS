@@ -1,0 +1,137 @@
+# FF4DGS training config on raw Ego-Exo4D. Defaults = the 2026-11-16 recipe: 10k weights-only training
+# from the released NoPo4D (geometry + motion) and FineSplat (appearance) weights, geometry and NoPo4D
+# motion blocks frozen, motion encoder and FineSplat trained, A + 2..3 consecutive chunks (2..5 frames,
+# 12 per camera), temporal-bank GS selection (L1 0.10, inverse depth 0.1, DSSIM 0.2, min opacity 0.01,
+# shared-boundary fix, free first frame; test-time lifespan correction at evaluation), dense render
+# loss 0.1, log-space split lifespans (K=300, no coupling, range barrier), RAFT flow + static terms.
+# Run on 4 GPUs: --gpus 0 1 2 3.
+# Change keys on the command line (key=value); no experiment presets.
+defaults:
+  - model/encoder: nopo4d
+  - model/decoder: decoder_4dgs
+  - dataset@dataset.exo4d_otf: exo4d_otf
+  - loss: [mse, lpips, ssim, depth_consis, optical_flow, sparse_velocity, opacity, camera, lifespan_prior]   # depth_consis weight 0; optical_flow = SEA-RAFT flow + static terms; add distill for the optional DA3-Giant teacher
+  - _self_
+
+base_path: ${oc.env:FF4DGS_ROOT,.}/outputs
+seed: 111123
+
+wandb:
+  project: ff4dgs
+  entity: null
+  name: ff4dgs-exo4d
+  mode: online
+  tags: [finesplat, anchor_previous, three_chunk, chunk_local_motion, shared_boundary]
+
+data_loader:
+  train:
+    num_workers: 16
+    persistent_workers: true
+    batch_size: 1
+    seed: 1234
+    worker_torch_threads: 1
+    worker_opencv_threads: 1
+    worker_blas_threads: 1
+  val:
+    num_workers: 0
+    persistent_workers: false
+    batch_size: 1
+    seed: 3456
+    worker_torch_threads: 1
+    worker_opencv_threads: 1
+    worker_blas_threads: 1
+
+optimizer:
+  lr: 2.5e-6               # everything not matched below
+  warm_up_steps: 500        # LR warm-up (fresh AdamW, also for weights-only fine-tuning)
+  param_lr_rules:          # first match wins: keep the DA3 backbone rule first
+    - ['(^|[.])encoder[.]backbone[.]', 2.5e-6]
+    - ['.*motion_backbone_blocks.*', 2.5e-6]
+    - ['.*appearance_tower.gaussian_decoder.*', 5.0e-05]   # FineSplat output head (before the tower rule)
+    - ['.*appearance_tower.*', 2.5e-5]
+    - ['.*velocity_head.*', 5e-5]
+    - ['.*motion_encoder.*', 2.5e-5]
+
+trainer:
+  max_steps: 10000
+  val_check_interval: 500
+  gradient_clip_val: 0.5   # unused: train.module_grad_clip clips each module group
+  num_nodes: 1
+  accumulate_grad_batches: 1
+  precision: bf16-mixed
+
+checkpointing:
+  load: checkpoints/nopo4d  # released NoPo4D (geometry + motion); the FineSplat appearance tower keeps its released weights
+  load_only_weights: true
+  every_n_train_steps: 500
+  save_top_k: 2
+  save_weights_only: false
+  last_every_n_train_steps: 200  # rolling checkpoints/last.ckpt (full state) for crash recovery
+  rebase_optimizer_lrs: false  # true only when resuming with new param_lr_rules
+
+train:
+  allow_tf32: true
+  output_path: ${base_path}/nopo4d/output/exp_${wandb.name}/${now:%Y-%m-%d_%H-%M-%S}
+  print_log_every_n_steps: 5
+  media_frames_per_camera: 3
+  media_max_val_batches: 4
+  media_every_n_steps: 500
+  media_detail_every_n_steps: 5000
+  media_context_tile_size: 112
+  media_target_video: true
+  flow_monitor:                # monitoring only, media steps: SEA-RAFT vs motion-head flow (not a loss)
+    enabled: true
+    max_pairs: 4               # chunk N, consecutive context frames, different cameras first
+    flow_range_px: 20.0          # shared colour range of the RAFT and model flow panels
+  warmup_steps_regularization: 0   # opacity-loss ramp off
+  num_chunks: 4                # fallback only: the batch's chunk sizes decide (dataset view_sampler.chunk_count_choices)
+  pose_condition_prob: 0.0     # teacher-pose conditioning (needs distill, ignored with fixed_anchor_pose)
+  # Error-map Gaussian selection.
+  temporal_bank_gs_select: true  # intra stage + chronological temporal bank, unmodified GS (ff4dgs/model/temporal_bank_select.py)
+  intra_gs_select_threshold: 0.10         # mean abs RGB error above which a candidate is kept
+  dense_render_weight: 0.1                # with selection: + w x photometric loss of the dense (unselected) render
+  temporal_bank_truncate: false           # bank stage ends misaligned older GS (their past stays) before appending; needs the depth threshold
+  temporal_bank_free_first_frame: true    # chunk first (shared boundary) frame: append any missed candidate, not only intra-kept ones
+  temporal_bank_fill_unallowed: false     # all times: re-render and fill from intra-dropped candidates (+9% GS, +0.01 dB; off)
+  temporal_bank_shorten: true             # evaluation only (no-op with gradients): cut the forward lifespan of past GS that worsen the input-view render at t
+  temporal_bank_shorten_threshold: 0.2    # first-order error reduction (pixels) above which a GS is cut
+  temporal_bank_shorten_marginal: 0.1     # temporal weight left at t after the cut
+  temporal_bank_shorten_intra: false      # also GS appended earlier in the same chunk
+  gs_select_min_opacity: 0.01             # evaluation only (no-op with gradients): candidates below this opacity are removed before selection (N3DV: -20% GS, -0.02 dB)
+  intra_gs_select_depth_threshold: 0.1    # also kept where alpha > 0.5 and median-normalised inverse depth vs DA3 differs > this; 0: off
+  intra_gs_select_structure_threshold: 0.2   # also kept where the local DSSIM (7x7) > this; 0: off (N3DV step 3500: +0.20 dB, 1.7x GS)
+  intra_gs_select_structure_window: 7
+  intra_gs_select_alpha_threshold: 0.0    # also kept where the accumulated alpha is below this (holes); 0: off
+  intra_gs_select_warmup: 0               # global_step from which selection applies
+  intra_gs_select_recovery: all           # endpoint-interleaved recovery over all times
+  n3dv_video:                  # N3DV held-out camera after each checkpoint at these steps (subprocess, same GPU)
+    enabled: true
+    every_n_train_steps: 500   # multiple of checkpointing.every_n_train_steps
+    keep_media_last: 3         # videos of the newest 3 evaluations; metrics.json of every evaluation
+    scene_root: /path/to/N3DV/cook_spinach
+    input_cameras: [5, 10, 15, 20]
+    target_camera: 0
+    height: 336
+    width: 448
+    frames_per_chunk: 5
+    input_stride: 2
+    render_parity: even        # with stride 2 even frames are context times except near the end
+    max_chunks: 0              # all chunks
+    memory_fraction: 0.1       # subprocess allocator cap (B200: ~17.9 GiB; measured peak ~11.4 GiB)
+    timeout_seconds: 1800      # failure or timeout: warning only
+  module_grad_clip: {backbone: 0.5, appearance: 0.5, motion: 0.5, other: 0.5}
+  freeze_module_regex:
+    - '^backbone\.'   # geometry (whole DA3 backbone incl. depth/camera heads) frozen by default
+    - '.*pretrained\.pos_embed$'
+    - '.*pretrained\.patch_embed.*'
+    - '.*pretrained\.norm.*'
+    - ".*camera_enc.*"
+    - '.*pretrained\.blocks\.[0-7]\.'
+    - '.*cls_token.*'
+    - ".*depth_head.*"
+    - ".*camera_head.*"
+    - '.*motion_backbone_blocks.*'                      # NoPo4D motion blocks (bf16 storage) frozen; motion encoder trained
+
+hydra:
+  run:
+    dir: ${base_path}/nopo4d/output/exp_${wandb.name}/${now:%Y-%m-%d_%H-%M-%S}

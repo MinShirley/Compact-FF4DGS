@@ -1,0 +1,315 @@
+model:
+  encoder:
+    name: nopo4d
+    motion_split_start: 8
+    motion_feature_source: split
+    motion_tied_weight_grad: true
+    fixed_anchor_pose: true
+    backbone:
+      name: da3
+      backbone_checkpoint_name: da3-large-1.1
+      intermediate_layer_idx:
+      - 11
+      - 15
+      - 19
+      - 23
+      rope_sync_free: true
+      compile_rope: false
+      compile_mlp: false
+      checkpoint_blocks: false
+      ref_view_strategy: first
+      frame_rope: false
+      time_token: true
+      param_dtype: bf16
+    gaussian_adapter:
+      parameterization: finesplat
+      finesplat_scale_bias: -7.4
+      finesplat_scale_max: -1.2
+      finesplat_scale_mode: absolute
+      finesplat_depth_scale_offset: -1.29
+      finesplat_depth_scale_max_px: 6.0
+      finesplat_opacity_bias: 4.0
+      is_4d: true
+      gaussian_scale_min: 0.5
+      gaussian_scale_max: 15.0
+      sh_degree: 1
+      use_opacity_sh: false
+      lifespan_motion_tol: 0.0
+      lifespan_opacity_length: 16.0
+      lifespan_opacity_gamma: 0.0
+      lifespan_cap_mode: log_offset
+      min_dxyz: -0.0
+      max_dxyz: 0.0
+      dxyz_bias: 0.0
+    gaussian_head:
+      dim_in: 2048
+      patch_size: 14
+      feature_dim: 256
+      rgb_residual: true
+      appearance_tower:
+        pretrained: checkpoints/FineSplat/train/stage1_224res.pt
+        use_checkpoint: true
+        compile_temporal_rope: false
+        dim1: 256
+        dim2: 512
+        dim3: 1024
+        patch_size: 4
+        gaussians_per_patch: 4
+        num_register_tokens: 4
+        head_dim: 64
+        inter_multi: 4
+        qk_norm: true
+        stage1_nlayer: 2
+        stage2_nlayer: 4
+        stage3_nlayer: 8
+        prefer_cudnn_attention: true
+        pretrained_output: false
+        camera_normalization: none
+        init_opacity: 0.9
+        init_scale_fraction: 0.2
+        opacity_sh_dim: 0
+    motion_encoder:
+      num_heads: 16
+      num_layers: 1
+      mlp_ratio: 4.0
+      use_checkpoint: true
+      lifespan_mode: log
+      lifespan_k: 300.0
+      lifespan_log_offset: 0.1964718056
+      lifespan_split: true
+      lifespan_min_ratio: 0.25
+  decoder:
+    name: 4dgs
+    background_color:
+    - 1.0
+    - 1.0
+    - 1.0
+    chunk_size: 10
+    render_mode: RGB+ED
+    random_background: true
+    motion_directions: both
+    reuse_static_attributes: true
+    group_same_timestamps: false
+dataset:
+  exo4d_otf:
+    name: exo4d_otf
+    root: ../exorecon
+    sequence_list_root: ../exorecon
+    max_open_captures: 16
+    max_sequential_gap: 8
+    decode_threads: 4
+    ffmpeg_threads: 2
+    input_image_shape:
+    - 448
+    - 448
+    aspect_ratio_range: null
+    augment: false
+    max_fov: 120.0
+    intr_augment: false
+    skip_initial_frames: 0
+    skip_initial_frames_val: 0
+    view_sampler:
+      name: bounded_video
+      total_views: 48
+      min_cameras: 4
+      max_cameras: 4
+      exclude_cameras:
+      - 3
+      min_context_views: 2
+      max_context_views: 2
+      min_target_views: 2
+      max_target_views: 2
+      gap: 2
+      min_gap: 2
+      warm_up_steps: 0
+      timestamp_scale_frames: 120.0
+      chunk_frames:
+      - 2
+      - 3
+      - 4
+      - 5
+      max_context_frames: 12
+      num_chunks: 4
+      chunk_count_choices:
+      - 3
+      - 4
+      exact_context_frames: 12
+      targets_per_chunk: 2
+loss:
+  mse:
+    weight: 1.0
+  lpips:
+    weight: 0.5
+    apply_after_step: 0
+    batch_size: 40
+  ssim:
+    weight: 0.05
+  depth_consis:
+    weight: 0.0
+    init_weight: 0.0
+    decay_steps: 4000
+    detach: false
+  optical_flow:
+    weight: 0.1
+    flow_threshold: 2.0
+    warmup_steps: 0
+    max_flow: 150.0
+    smooth_l1_beta: 5.0
+    motion_weight: 3.0
+    only_moving_pixels: false
+    occlusion_aware: true
+    occlusion_threshold: 30.0
+    static_weight: 0.05
+    static_threshold: 1.0
+    static_dz_weight: 0.01
+    max_pairs: 8
+    raft_pretrained: MemorySlices/Tartan-C-T-TSKH-spring540x960-M
+    raft_batch_pairs: 16
+  sparse_velocity:
+    weight: 0.01
+    pre_selection: true
+    time_unit: global
+  opacity:
+    weight: 0.001
+    type: exp
+    sh_weight: 0.0
+    boost_weight: 0.0
+  camera:
+    weight: 0.05
+    w_rot: 1.0
+    w_trans: 1.0
+    w_fov: 1.0
+    mode: pairwise
+  lifespan_prior:
+    weight: 0.01
+    mode: barrier
+base_path: ${oc.env:FF4DGS_ROOT,.}/outputs
+seed: 111123
+wandb:
+  project: ff4dgs
+  entity: JoonhyukPark
+  name: 20261117_044818_ddp4_seed2_from10k_nosh_5k
+  mode: online
+  tags:
+  - finesplat
+  - anchor_previous
+  - three_chunk
+  - chunk_local_motion
+  - shared_boundary
+data_loader:
+  train:
+    num_workers: 16
+    persistent_workers: true
+    batch_size: 1
+    seed: 1234
+    worker_torch_threads: 1
+    worker_opencv_threads: 1
+    worker_blas_threads: 1
+  val:
+    num_workers: 0
+    persistent_workers: false
+    batch_size: 1
+    seed: 3456
+    worker_torch_threads: 1
+    worker_opencv_threads: 1
+    worker_blas_threads: 1
+optimizer:
+  lr: 2.5e-06
+  warm_up_steps: 500
+  param_lr_rules:
+  - - (^|[.])encoder[.]backbone[.]
+    - 2.5e-06
+  - - .*motion_backbone_blocks.*
+    - 2.5e-06
+  - - .*appearance_tower.gaussian_decoder.*
+    - 5.0e-05
+  - - .*appearance_tower.*
+    - 2.5e-05
+  - - .*velocity_head.*
+    - 5.0e-05
+  - - .*motion_encoder.*
+    - 2.5e-05
+trainer:
+  max_steps: 5000
+  val_check_interval: 500
+  gradient_clip_val: 0.5
+  num_nodes: 1
+  accumulate_grad_batches: 1
+  precision: bf16-mixed
+checkpointing:
+  load: ../../assets/trained/epoch_13-step_10000.ckpt
+  load_only_weights: true
+  every_n_train_steps: 500
+  save_top_k: 2
+  save_weights_only: false
+  last_every_n_train_steps: 200
+  rebase_optimizer_lrs: false
+train:
+  allow_tf32: true
+  output_path: ../outputs
+  print_log_every_n_steps: 5
+  media_frames_per_camera: 3
+  media_max_val_batches: 4
+  media_every_n_steps: 500
+  media_detail_every_n_steps: 5000
+  media_context_tile_size: 112
+  media_target_video: true
+  flow_monitor:
+    enabled: true
+    max_pairs: 4
+    flow_range_px: 20.0
+  warmup_steps_regularization: 0
+  num_chunks: 4
+  pose_condition_prob: 0.0
+  temporal_bank_gs_select: true
+  intra_gs_select_threshold: 0.1
+  dense_render_weight: 0.1
+  temporal_bank_truncate: false
+  temporal_bank_free_first_frame: true
+  temporal_bank_fill_unallowed: false
+  temporal_bank_shorten: true
+  temporal_bank_shorten_threshold: 0.2
+  temporal_bank_shorten_marginal: 0.1
+  temporal_bank_shorten_intra: false
+  gs_select_min_opacity: 0.01
+  intra_gs_select_depth_threshold: 0.1
+  intra_gs_select_structure_threshold: 0.2
+  intra_gs_select_structure_window: 7
+  intra_gs_select_alpha_threshold: 0.0
+  intra_gs_select_warmup: 0
+  intra_gs_select_recovery: all
+  n3dv_video:
+    enabled: true
+    every_n_train_steps: 500
+    keep_media_last: 3
+    scene_root: ../n3dv/cut_roasted_beef
+    input_cameras:
+    - 5
+    - 10
+    - 15
+    - 20
+    target_camera: 0
+    height: 336
+    width: 448
+    frames_per_chunk: 5
+    input_stride: 2
+    render_parity: even
+    max_chunks: 0
+    memory_fraction: 0.1
+    timeout_seconds: 1800
+  module_grad_clip:
+    backbone: 0.5
+    appearance: 0.5
+    motion: 0.5
+    other: 0.5
+  freeze_module_regex:
+  - ^backbone\.
+  - .*pretrained\.pos_embed$
+  - .*pretrained\.patch_embed.*
+  - .*pretrained\.norm.*
+  - .*camera_enc.*
+  - .*pretrained\.blocks\.[0-7]\.
+  - .*cls_token.*
+  - .*depth_head.*
+  - .*camera_head.*
+  - .*motion_backbone_blocks.*

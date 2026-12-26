@@ -1,0 +1,28 @@
+optical_flow:
+  weight: 0.1  # SEA-RAFT flow on the motion head's du/dv (NoPo4D original: 0.02, moving pixels only)
+  flow_threshold: 2.0  # Ignore flow vectors smaller than this (pixels)
+  warmup_steps: 0  # Steps before enabling this loss
+  max_flow: 150.0  # Clamp extreme flow magnitudes
+
+  smooth_l1_beta: 5.0
+
+  # Motion weighting
+  motion_weight: 3.0  # Extra weight multiplier for pixels with flow > flow_threshold (all-pixel mode)
+  only_moving_pixels: false  # If true, compute loss only on pixels with flow > flow_threshold (mean over valid pixels only)
+
+  # Occlusion masking
+  occlusion_aware: true          # Forward-backward consistency occlusion masking
+  occlusion_threshold: 30.0        # Cycle error threshold in pixels
+
+  # Static term: SEA-RAFT flow < static_threshold px (visible) -> motion-head flow pulled to 0 (L1, px)
+  static_weight: 0.05
+  static_threshold: 1.0
+  static_dz_weight: 0.01   # same RAFT-static pixels: pull the relative depth change |dZ/Z| to 0
+
+  # Sparse-velocity prior: its own loss now (config/loss/sparse_velocity.yaml)
+
+  # Pair subsampling
+  max_pairs: 8  # Max individual pairs per step (0 = all); 4 = 2 fwd/bwd groups
+
+  raft_pretrained: "MemorySlices/Tartan-C-T-TSKH-spring540x960-M"
+  raft_batch_pairs: 16  # SEA-RAFT pairs per call; larger single calls hit the cuDNN grid_sample limit

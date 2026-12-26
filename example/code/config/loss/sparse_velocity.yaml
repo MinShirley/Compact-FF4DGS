@@ -1,0 +1,4 @@
+sparse_velocity:
+  weight: 0.01  # NoPo4D sparse-velocity prior: L1 mean of fwd+bwd velocity norms (NoPo4D: 0.1 in chunk time)
+  pre_selection: true   # true: all candidates before GS selection (pruned GS included)
+  time_unit: global  # global: v / t_span, same penalty for a speed whatever the chunk length (chunk: legacy)

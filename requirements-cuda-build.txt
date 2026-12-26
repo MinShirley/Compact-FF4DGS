@@ -1,0 +1,4 @@
+# Requires torch and the build tools from requirements.txt first.
+# Install with pip --no-build-isolation and a CUDA 12.8 toolkit.
+gsplat @ git+https://github.com/nerfstudio-project/gsplat.git@32f2a54d21c7ecb135320bb02b136b7407ae5712
+fused_ssim @ git+https://github.com/MrNeRF/optimized-fused-ssim@085e0f36d9009ebd241e019ea762442dd1aaeca9

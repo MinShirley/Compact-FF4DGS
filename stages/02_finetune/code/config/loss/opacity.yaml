@@ -1,0 +1,5 @@
+opacity:
+  weight: 0.001
+  type: exp           # exp(-(o-0.5)^2/0.05): pushes selected GS opacities away from 0.5 (towards 0 or 1)
+  sh_weight: 0.0      # off (2026-11-15): opacity SH is unused, the term had no effect
+  boost_weight: 0.0   # off (2026-11-15); >0: weight x mean(1 - opacity) over valid GS

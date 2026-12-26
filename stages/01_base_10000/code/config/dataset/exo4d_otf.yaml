@@ -1,0 +1,41 @@
+# Raw Ego-Exo4D decoded on the fly (ff4dgs/data/datasets/exo4d_otf.py).
+name: exo4d_otf
+root: /path/to/EgoExo4D   # raw EgoExo4D root (takes/, takes.json), read-only
+sequence_list_root: splits/exo4d             # sequences_{stage}.txt; null = use `root`
+max_open_captures: 16                        # LRU pool of open cv2.VideoCapture handles per worker
+max_sequential_gap: 8                        # small forward gaps use grab/read; 0 = seek per gap
+decode_threads: 4                            # cameras of one sample decoded concurrently; 1 = serial
+ffmpeg_threads: 2                            # FFmpeg decoder threads per capture (default ~87 each hit EAGAIN)
+
+input_image_shape: [448, 448]
+aspect_ratio_range: [0.5, 1.0]               # height / width, one sampled shape per batch; null = fixed
+augment: true
+max_fov: 120.0
+intr_augment: true
+skip_initial_frames: 60                      # train: drop noisy first frames; frame 60 becomes frame 0
+skip_initial_frames_val: 60                  # val: frame 60 becomes frame 0
+
+view_sampler:
+  name: bounded_video
+  # Chunks A/N/N+1 (0 <= A < N, N >= 1). total_views (equal 3-chunk split) applies only when
+  # chunk_frames is null; chunk_frames below sets the per-chunk counts. Camera 3 is excluded.
+  total_views: 48
+  min_cameras: 4         # always 4 cameras (no 1 -> 4 camera warm-up)
+  max_cameras: 4
+  exclude_cameras: [3]
+  min_context_views: 2
+  max_context_views: 2
+  min_target_views: 2
+  max_target_views: 2
+  gap: 8                 # maximum gap between consecutive context frames (after warm-up)
+  min_gap: 4
+  warm_up_steps: 2000
+  timestamp_scale_frames: 120.0   # global time unit (rendering); motion time is chunk-local
+  # Chunk count 3 or 4 (A + 2..3 consecutive) drawn first, then a layout of 2..5 frames per chunk
+  # summing to exactly 12 per camera; 2 targets per chunk and camera.
+  chunk_frames: [2, 3, 4, 5]
+  max_context_frames: 12
+  num_chunks: 4          # chunks per sample (A + consecutive); must match train.num_chunks
+  chunk_count_choices: [3, 4]  # e.g. [3, 4]: draw the chunk count uniformly first, then a layout
+  exact_context_frames: 12   # e.g. 12: only layouts whose context frames per camera sum to this
+  targets_per_chunk: 2

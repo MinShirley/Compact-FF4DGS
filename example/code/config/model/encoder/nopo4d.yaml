@@ -1,0 +1,62 @@
+name: nopo4d
+motion_split_start: 8
+motion_feature_source: split        # shared: geometry tokens (see the KV cache) | split: own NoPo4D blocks 8-23, no cache | tied: geometry blocks rerun without the cache
+motion_tied_weight_grad: true      # tied: motion-pass gradients also train the shared blocks 8-23
+fixed_anchor_pose: true             # anchor's per-camera mean rig is every chunk's camera (with gradients)
+
+backbone:
+  name: da3
+  backbone_checkpoint_name: da3-large-1.1
+  intermediate_layer_idx: [11, 15, 19, 23]
+  rope_sync_free: true
+  compile_rope: true
+  compile_mlp: false
+  checkpoint_blocks: false
+  ref_view_strategy: first          # view 0 is the world frame (also for the teacher)
+  frame_rope: false                 # frame-index RoPE in geometry global attention (off: NoPo4D)
+  time_token: true                  # NoPo4D time token (chunk-local [0, 1]) in geometry at block 8
+  param_dtype: bf16                 # fp32 master weights + bf16 autocast; bf16 = bf16 storage: 2.5e-7 updates round away (DA3 effectively frozen)
+
+gaussian_adapter:
+  parameterization: finesplat       # FineSplat stage-1's pretrained head and activations (ff4dgs: new head, depth-relative scales; older checkpoints)
+  finesplat_scale_bias: -7.4        # absolute mode: world scale = exp(min(raw + bias, max)); FineSplat stage1.yaml value -5.5137
+  finesplat_scale_max: -1.2
+  finesplat_scale_mode: absolute    # depth: s = stopgrad(d) / f * exp(min(raw + offset, log(max_px))); absolute: world scale above
+  finesplat_depth_scale_offset: -1.29  # centres median initial Gaussian size at ~1 px at 448x336
+  finesplat_depth_scale_max_px: 6.0 # NoPo4D scale range 0.1-3 x stride 2 = 0.2-6 px
+  finesplat_opacity_bias: 4.0       # opacity = sigmoid(SH_C0 * (raw + bias))
+  is_4d: true
+  gaussian_scale_min: 0.5           # parameterization ff4dgs only (unused with finesplat)
+  gaussian_scale_max: 15.0          # parameterization ff4dgs only (unused with finesplat)
+  sh_degree: 1
+  use_opacity_sh: false
+  lifespan_motion_tol: 0.0          # 0: off; >0: harmonic radius cap c*max(world scale)/max(speed), both detached
+  lifespan_opacity_length: 16.0     # (unused with log_offset) 0: off; >0: harmonic radius cap length*opacity**gamma (chunk lengths, opacity detached)
+  lifespan_opacity_gamma: 0.0       # log_offset: 0 = no opacity coupling
+  lifespan_cap_mode: log_offset       # harmonic: soft-min caps; log_offset: r*opacity^gamma/(1+d*speed/(tol*scale)), detached, no saturation (needs lifespan_mode=log)
+  # motion bounds
+  min_dxyz: -0.0
+  max_dxyz: 0.0
+  dxyz_bias: 0.0
+
+gaussian_head:
+  dim_in: 2048
+  patch_size: 14
+  feature_dim: 256
+  rgb_residual: true                # colour DC = input pixel RGB + predicted delta (finesplat: colour rows zeroed at init)
+  appearance_tower:                 # FineSplat stage-1 tower (finesplat: with its output head)
+    pretrained: checkpoints/FineSplat/train/stage1_224res.pt
+    use_checkpoint: true
+    compile_temporal_rope: true
+
+motion_encoder:
+  num_heads: 16
+  num_layers: 1
+  mlp_ratio: 4.0
+  use_checkpoint: true
+  lifespan_mode: log        # legacy: additive raw time; bounded: differentiable log-space soft bound on channel 8;
+                            # log: channel 8 + offset = ln(r/d), straight-through clamp to [min_ratio, K] (+ loss.lifespan_prior.mode=barrier)
+  lifespan_k: 300.0         # radius upper = K * mean(fwd/bwd context interval)
+  lifespan_log_offset: 0.1964718056  # log mode: ln 1.4 - 0.14 (split15k channel-8 bias ~0.14 -> first radius ~1.4 d)
+  lifespan_split: true      # log mode: separate fwd/bwd half-Gaussian lifespans; first-frame bwd / last-frame fwd halves do not exist
+  lifespan_min_ratio: 0.25  # bounded lower; optional motion cap takes precedence and can shrink further

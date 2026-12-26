@@ -1,0 +1,5 @@
+depth_consis:   # MSE(rendered context depth (RGB+ED), student's own head depth); no teacher
+  weight: 0.0       # off by default; set > 0 to enable
+  init_weight: 0.0
+  decay_steps: 4000
+  detach: false     # true: the head depth is a fixed target (gradient only through the rendered depth)

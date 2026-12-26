@@ -1,0 +1,6 @@
+camera:   # dataset-camera (GT) loss on every per-frame camera-head prediction of A, N, N+1 (ff4dgs/training/losses/camera.py)
+  weight: 0.05      # camera head frozen with the geometry: logged, no gradient effect
+  w_rot: 1.0        # geodesic angle (rad) of relative rotations (pairwise) or vs GT relative to view 0 (reference)
+  w_trans: 1.0      # L1 of relative camera centres, each side in its own unit (pairwise); reference: s* fit
+  w_fov: 1.0        # |log fx_pred - log fx_gt| + |log fy_pred - log fy_gt|
+  mode: pairwise    # relative poses of all view pairs, scale-free per side; reference: vs GT relative to view 0, one fitted scale

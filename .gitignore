@@ -1,0 +1,14 @@
+__pycache__/
+*.pyc
+.conda/
+.cache/
+/runs/
+/assets/
+/example/outputs/
+/example/n3dv/
+/example/exorecon/
+wandb/
+*.ckpt
+*.safetensors
+*.pt
+*.pth
