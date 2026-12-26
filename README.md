@@ -92,12 +92,12 @@ python example/run.py exorecon --scene iiith_cooking_123_2
 - `--no-video` computes metrics only.
 - `--export-ply 147` saves the Gaussians at frame 147 as a PLY file instead of evaluating.
 
-Results are written to `example/outputs/`. Averages over the evaluation scenes (novel times, 448×448):
+Results are written to `example/outputs/`. Averages over the evaluation scenes (448×448):
 
-| Dataset | Scenes | PSNR | SSIM | LPIPS |
-|---|---|---|---|---|
-| N3DV | 6 | 22.29 | 0.693 | 0.180 |
-| ExoRecon | 5 | 26.31 | 0.846 | 0.107 |
+| Dataset | Evaluated on | Scenes | PSNR | SSIM | LPIPS |
+|---|---|---|---|---|---|
+| N3DV | Novel time & view (held-out camera) | 6 | 22.29 | 0.693 | 0.180 |
+| ExoRecon | Novel time (input camera) | 5 | 26.31 | 0.846 | 0.107 |
 
 ## Training
 
