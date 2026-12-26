@@ -253,47 +253,30 @@ footer { color: var(--ink-3); font-size: 12.5px; text-align: center; margin-top:
       <figcaption>We reconstruct temporal chunks autoregressively and reduce redundancy through error-guided Gaussian selection within and
         across chunks.</figcaption>
     </figure>
-    <p>Given synchronized, unposed multi-view videos, we split the sequence into short temporal chunks, predict pixel-aligned 4D Gaussians
-      for each chunk, and select which of them to keep. The result is one 4D Gaussian representation for the whole sequence.</p>
+    <p>We split synchronized, unposed multi-view videos into short temporal chunks, predict 4D Gaussians for each chunk, and keep only the
+      ones that are needed. The result is one 4D Gaussian representation for the whole sequence.</p>
 
     <h3>Per-chunk Gaussian prediction</h3>
-    <p>Each chunk contains the frames of all cameras at a few timestamps, and adjacent chunks share one boundary timestamp. Three branches
-      predict the Gaussians:</p>
     <ul class="points">
-      <li><strong>Geometry.</strong> Built on Depth Anything 3, it predicts depth and camera parameters. Unprojecting the depth gives the
-        Gaussian centers.</li>
-      <li><strong>Appearance.</strong> A separate branch predicts color, scale, rotation, and opacity, with one Gaussian per 2×2 pixel
-        patch instead of one per pixel.</li>
-      <li><strong>Motion.</strong> Initialized from the motion encoder of NoPo4D, it predicts forward and backward linear and angular
-        velocities. Separate temporal radii before and after the source timestamp control how long each Gaussian stays visible.</li>
+      <li><strong>Geometry</strong> predicts depth and camera parameters, which give the Gaussian centers.</li>
+      <li><strong>Appearance</strong> predicts color, scale, rotation, and opacity.</li>
+      <li><strong>Motion</strong> predicts forward and backward velocities and how long each Gaussian stays visible.</li>
     </ul>
 
     <h3>Autoregressive cross-chunk reconstruction</h3>
-    <p>With fixed cameras, the camera parameters predicted from the first chunk are reused for all chunks, so all Gaussians lie in one
-      coordinate frame. Chunks are processed in order, and the global attention layers of the geometry and appearance branches read
-      key–value caches from earlier chunks. A <em>reference memory</em> keeps the first chunk as persistent scene context, and a
-      <em>previous memory</em> keeps the latest chunk for temporal continuity. Only these two are stored, so the memory does not grow with
-      sequence length.</p>
+    <p>Chunks are processed in order with two key–value memories. The <em>reference memory</em> keeps the first chunk as scene context, and
+      the <em>previous memory</em> keeps the latest chunk for temporal continuity. Memory does not grow with sequence length.</p>
 
     <h3>Error-guided Gaussian selection</h3>
-    <p>Video codecs predict a frame from reference frames and encode only the residual. We follow the same principle: we warp the
-      Gaussians we already have to a target time with their predicted motion, render them, and compare the result with the input image. A
-      pixel is <em>underrepresented</em> if its RGB error, inverse-depth error, or local DSSIM exceeds a threshold. New Gaussians are added
-      only at such pixels.</p>
-    <p><strong>Intra-chunk selection</strong> removes redundancy among the timestamps of a chunk in two stages. Stage 1 renders each
-      timestamp from the Gaussians of all other timestamps and keeps its own Gaussians only where that rendering fails, such as newly
-      visible content. If two timestamps both explain a region, Stage 1 may discard both. Stage 2 recovers these regions by visiting the
-      timestamps again and adding Gaussians that are still missing.</p>
+    <p>As in video compression, we encode only what cannot be predicted. We warp the existing Gaussians to a target time, render them, and
+      add new Gaussians only at pixels where the error against the input image is high.</p>
+    <p><strong>Intra-chunk selection</strong> removes redundancy among the timestamps of a chunk.</p>
     <figure class="fig">
       <img src="static/images/intra_selection.jpg" width="2200" height="594" loading="lazy" alt="Intra-chunk Gaussian selection in two stages: timestamp-specific Gaussians, then temporally shared Gaussians.">
       <figcaption>Intra-chunk Gaussian selection. Stage 1 keeps timestamp-specific Gaussians, and Stage 2 adds temporally shared
         Gaussians.</figcaption>
     </figure>
-    <p><strong>Inter-chunk selection</strong> applies the same test across chunks. The Gaussians accumulated from all earlier chunks are
-      warped to each timestamp of the new chunk and rendered in order, and the chunk adds only what the accumulated set cannot
-      reconstruct. The set is updated after every timestamp, so recurring content is represented by Gaussians from earlier chunks.
-      At the overlap frame shared by two chunks, all Gaussians of the new chunk are tested, including those dropped by intra-chunk
-      selection, to avoid losing content that earlier chunks do not cover.</p>
+    <p><strong>Inter-chunk selection</strong> adds only what the Gaussians from earlier chunks cannot reconstruct.</p>
     <figure class="fig">
       <img src="static/images/inter_selection.jpg" width="1800" height="1085" loading="lazy" alt="Inter-chunk Gaussian selection: accumulated Gaussians are warped and rendered, and new Gaussians are added at underrepresented pixels.">
       <figcaption>Inter-chunk Gaussian selection. Accumulated Gaussians are warped to the new chunk, and Gaussians are added only at
@@ -301,11 +284,8 @@ footer { color: var(--ink-3); font-size: 12.5px; text-align: center; margin-top:
     </figure>
 
     <h3>Selection-aware autoregressive training</h3>
-    <p>The same selection runs during training. Each target view of a chunk is rendered from the accumulated Gaussians, so the loss on
-      later chunks also supervises Gaussians selected earlier and encourages them to stay valid beyond their source chunk. Because
-      Gaussians removed by selection would receive no signal from this rendering, we also render each target view from all Gaussians before
-      selection. The photometric loss combines MSE, LPIPS, and SSIM. Auxiliary losses supervise motion with optical flow, constrain static
-      regions, encourage sparse velocities and near-binary opacities, and keep the temporal radii within a prescribed range.</p>
+    <p>The same selection runs during training, and later chunks also supervise Gaussians selected earlier. This encourages Gaussians to
+      persist and be reused across chunks.</p>
     <h2 id="results">Results</h2>
     <h3 id="comparison">Feed-forward comparison</h3>
     <div class="scroll" tabindex="0" role="region" aria-label="Feed-forward comparison table">
@@ -326,7 +306,7 @@ footer { color: var(--ink-3); font-size: 12.5px; text-align: center; margin-top:
     </div>
     <p class="cap"># GS is the average number of Gaussians per chunk. Best results are in bold.</p>
     <p>Our method has the highest PSNR on both datasets, 0.53 dB and 1.82 dB above NoPo4D, with 95.2% and 93.2% fewer Gaussians per
-      chunk. SSIM and LPIPS are close to NoPo4D on ExoRecon and behind it on N3DV.</p>
+      chunk.</p>
 
     <h3 id="tto">Test-time optimization</h3>
     <div class="scroll" tabindex="0" role="region" aria-label="Test-time optimization table">
@@ -346,9 +326,7 @@ footer { color: var(--ink-3); font-size: 12.5px; text-align: center; margin-top:
     </div>
     <p class="cap">All methods use ground-truth camera poses. Steps are the total per scene; NoPo4D uses 50 steps per chunk. Best
       results are in bold and second-best are underlined.</p>
-    <p>Starting from the feed-forward result, 1K steps refine the whole sequence jointly, which the compact representation makes possible.
-      This gives the best results on ExoRecon on all metrics and the second-best PSNR on N3DV, where
-      SSIM and LPIPS remain behind the per-scene methods.</p>
+    <p>Starting from the feed-forward result, 1K steps refine the whole sequence jointly.</p>
 
     <div class="pick" id="ttoPick">
       <div class="v4d-scenes" role="group" aria-label="Dataset for the result videos">
