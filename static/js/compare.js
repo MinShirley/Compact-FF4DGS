@@ -123,21 +123,35 @@
   var current = SCENES[0], started = false, loading = null, chosen = {};
   var setBtns = root.querySelectorAll('[data-set]');
 
-  function get(path, signal, k) {
+  // Read one gzipped file. If a source fails or sends nothing for 12 s, start over from the next one.
+  function read(path, signal, onBytes, k) {
     k = k || 0;
-    return fetch(DATA[k] + path, { signal: signal }).then(function (r) { if (!r.ok) throw new Error(r.status + ' ' + path); return r; })
-      .catch(function (e) { if (e.name === 'AbortError' || k + 1 >= DATA.length) throw e; return get(path, signal, k + 1); });
-  }
-  function unpack(res, n, max) { // -> uint16 xyz for all points, then uint8 rgb + size
-    if (!window.DecompressionStream) throw new Error('please update this browser');
-    return new Response(res.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer().then(function (b) {
-      var u = new Uint8Array(b), out = new ArrayBuffer(n * 10), pos = new Uint16Array(out, 0, n * 3), col = new Uint8Array(out, n * 6), a, i, v, k = 65535 / max;
-      if (u.length !== n * 10) throw new Error('incomplete file');
-      for (a = 0; a < 3; a++) for (i = 0, v = 0; i < n; i++) { v = (v + u[2 * a * n + i] + (u[(2 * a + 1) * n + i] << 8)) & 65535; pos[i * 3 + a] = v * k + 0.5; }
-      for (a = 0; a < 3; a++) for (i = 0, v = 0; i < n; i++) { v = (v + u[(6 + a) * n + i]) & 255; col[i * 4 + a] = v; }
-      for (i = 0; i < n; i++) col[i * 4 + 3] = u[9 * n + i];
-      return out;
+    var ctl = new AbortController(), stop = function () { ctl.abort(); }, timer, got = 0;
+    function alive() { clearTimeout(timer); timer = setTimeout(stop, 12000); }
+    signal.addEventListener('abort', stop); alive();
+    return fetch(DATA[k] + path, { signal: ctl.signal }).then(function (r) {
+      if (!r.ok) throw new Error(r.status + ' ' + path);
+      var count = new TransformStream({ transform: function (c, out) { alive(); got += c.byteLength; onBytes(c.byteLength); out.enqueue(c); } });
+      return new Response(r.body.pipeThrough(count).pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+    }).then(function (b) { clearTimeout(timer); return b; }, function (e) {
+      clearTimeout(timer); onBytes(-got);
+      if (signal.aborted) throw new DOMException('replaced', 'AbortError');
+      if (k + 1 >= DATA.length) throw new Error(ctl.signal.aborted ? 'the connection stalled' : e.message);
+      return read(path, signal, onBytes, k + 1);
     });
+  }
+  function getIndex(path, signal, k) {
+    k = k || 0;
+    return fetch(DATA[k] + path, { signal: signal }).then(function (r) { if (!r.ok) throw new Error(r.status + ' ' + path); return r.json(); })
+      .catch(function (e) { if (signal.aborted || k + 1 >= DATA.length) throw e; return getIndex(path, signal, k + 1); });
+  }
+  function unpack(b, n, max) { // -> uint16 xyz for all points, then uint8 rgb + size
+    var u = new Uint8Array(b), out = new ArrayBuffer(n * 10), pos = new Uint16Array(out, 0, n * 3), col = new Uint8Array(out, n * 6), a, i, v, k = 65535 / max;
+    if (u.length !== n * 10) throw new Error('incomplete file');
+    for (a = 0; a < 3; a++) for (i = 0, v = 0; i < n; i++) { v = (v + u[2 * a * n + i] + (u[(2 * a + 1) * n + i] << 8)) & 65535; pos[i * 3 + a] = v * k + 0.5; }
+    for (a = 0; a < 3; a++) for (i = 0, v = 0; i < n; i++) { v = (v + u[(6 + a) * n + i]) & 255; col[i * 4 + a] = v; }
+    for (i = 0; i < n; i++) col[i * 4 + 3] = u[9 * n + i];
+    return out;
   }
   function clearClouds() {
     var seen = [];
@@ -149,20 +163,29 @@
     if (loading) loading.abort();
     var ctl = loading = new AbortController(), dir = scene.id + '/', total = 0, done = 0, firstPos = null, jobs = [], j;
     clearClouds(); show('Loading ' + scene.name + '…', 0);
-    get(dir + 'index.json', ctl.signal).then(function (r) { return r.json(); }).then(function (json) {
+    if (!window.DecompressionStream) { show('Please update this browser to view the point clouds.'); return; }
+    // the small index ships with the page; the point files come from DATA
+    getIndex(dir + 'index.json', ctl.signal, DATA.length - 1).then(function (json) {
       j = json;
-      NAMES.forEach(function (n, k) { j.models[n].parts.forEach(function (p) { jobs.push([k, p]); total += p.bytes; }); });
-      var text = 'Loading ' + scene.name + ' (' + (total / 1e6).toFixed(0) + ' MB)…'; show(text, 0);
-      return jobs.reduce(function (ch, job) {
-        return ch.then(function () { return get(dir + job[1].file, ctl.signal); }).then(function (r) { return unpack(r, job[1].points, j.max); }).then(function (b) {
+      NAMES.forEach(function (n, k) { var at = 0; j.models[n].parts.forEach(function (p) { jobs.push([k, p, at]); total += p.bytes; at += p.frames; }); });
+      function progress(n) {
+        done += n; if (loading !== ctl || ctl.signal.aborted) return;
+        show('Loading ' + scene.name + ' · ' + Math.round(done / 1e6) + ' / ' + Math.round(total / 1e6) + ' MB', done / total);
+      }
+      progress(0);
+      function next() {
+        var job = jobs.shift(); if (!job) return;
+        var k = job[0], p = job[1], at = job[2];
+        return read(dir + p.file, ctl.signal, progress).then(function (raw) {
           if (ctl.signal.aborted) throw new DOMException('replaced', 'AbortError');
-          var k = job[0], p = job[1], buf = gl.createBuffer(), first = 0, counts = j.models[NAMES[k]].counts;
+          var b = unpack(raw, p.points, j.max), buf = gl.createBuffer(), first = 0, counts = j.models[NAMES[k]].counts;
           gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, b, gl.STATIC_DRAW);
-          if (!firstPos) firstPos = new Uint16Array(b.slice(0, counts[0] * 6));
-          for (var i = 0; i < p.frames; i++) { var n = counts[clouds[k].length]; clouds[k].push({ buf: buf, n: n, first: first, colOffset: p.points * 6 }); first += n; }
-          done += p.bytes; show(text, done / total);
+          if (k === 0 && at === 0) firstPos = new Uint16Array(b.slice(0, counts[0] * 6));
+          for (var i = 0; i < p.frames; i++) { var n = counts[at + i]; clouds[k][at + i] = { buf: buf, n: n, first: first, colOffset: p.points * 6 }; first += n; }
+          return next();
         });
-      }, Promise.resolve());
+      }
+      return Promise.all([next(), next(), next()]);
     }).then(function () {
       J = j; frames = J.frames;
       var m = J.c2w, eye = [m[0][3], m[1][3], m[2][3]], fwd = norm([m[0][2], m[1][2], m[2][2]]), span = sub(J.bbox_max, J.bbox_min), d = [];
@@ -171,7 +194,7 @@
       home = { eye: eye, target: add(eye, mul(fwd, d[d.length >> 1])), up: norm([-m[0][1], -m[1][1], -m[2][1]]) };
       fovy = 2 * Math.atan(J.image_shape[0] / (2 * J.K[1][1])); baseSize = Math.hypot.apply(null, span) * scene.size;
       slider.max = frames.length - 1; overlay.hidden = true; clock = 0; reset(); setFrame(0); setPlaying(true);
-    }).catch(function (e) { if (e.name !== 'AbortError' && loading === ctl) show('Could not load the points: ' + e.message); });
+    }).catch(function (e) { if (e.name !== 'AbortError' && loading === ctl) { ctl.abort(); show('Could not load the points: ' + e.message + '. Please reload the page.'); } });
   }
   function choose(scene) {
     current = scene; chosen[scene.set] = scene;
