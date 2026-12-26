@@ -7,7 +7,7 @@
   var root = document.getElementById('viewer'), q = function (s) { return root.querySelector(s); };
   var canvas = q('canvas'), overlay = q('.v4d-overlay'), msg = q('.v4d-msg'), bar = q('.v4d-progress i'), hint = q('.v4d-hint');
   var slider = q('.v4d-time input'), timeOut = q('.v4d-time output'), playBtn = q('[data-act="play"]'), speedSel = q('[data-opt="speed"]'), sizeIn = q('[data-opt="size"]');
-  var stats = root.querySelectorAll('.pane-stat'), NAMES = ['ours', 'nopo4d'];
+  var NAMES = ['ours', 'nopo4d'];
   function show(t, p) { overlay.hidden = false; msg.textContent = t; bar.style.width = ((p || 0) * 100).toFixed(1) + '%'; }
   var gl = canvas.getContext('webgl', { antialias: true, alpha: false });
   if (!gl) { show('WebGL is not available in this browser.'); return; }
@@ -80,7 +80,6 @@
   function setFrame(i) {
     frame = ((i % frames.length) + frames.length) % frames.length; slider.value = frame; dirty = true;
     timeOut.textContent = 'frame ' + frames[frame] + ' · ' + (frames[frame] / J.fps).toFixed(2) + ' s';
-    NAMES.forEach(function (n, k) { stats[k].textContent = J.models[n].visible[frame].toLocaleString() + ' Gaussians active'; });
   }
   function tick(now) {
     var dt = last ? Math.min((now - last) / 1000, 0.25) : 0; last = now;
@@ -143,7 +142,7 @@
   function clearClouds() {
     var seen = [];
     clouds.forEach(function (c) { c.forEach(function (F) { if (seen.indexOf(F.buf) < 0) { seen.push(F.buf); gl.deleteBuffer(F.buf); } }); });
-    clouds = [[], []]; home = null; stats[0].textContent = stats[1].textContent = '';
+    clouds = [[], []]; home = null;
     gl.disable(gl.SCISSOR_TEST); gl.clearColor(BG[0], BG[1], BG[2], 1); gl.clear(gl.COLOR_BUFFER_BIT); gl.enable(gl.SCISSOR_TEST);
   }
   function load(scene) {
