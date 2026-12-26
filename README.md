@@ -1,6 +1,6 @@
 # Compact and Unified Feed-Forward 4D Gaussian Splatting
 
-[Project page](https://minshirley.github.io/Compact-and-Unified-Feed-Forward-4D-Gaussian-Splatting/) | [Paper](https://arxiv.org/abs/2612.40687) | [Checkpoint](https://huggingface.co/MinShirley/Compact-and-Unified-Feed-Forward-4D-Gaussian-Splatting)
+[Project page](https://minshirley.github.io/Compact-FF4DGS/) | [Paper](https://arxiv.org/abs/2612.40687) | [Checkpoint](https://huggingface.co/MinShirley/Compact-and-Unified-Feed-Forward-4D-Gaussian-Splatting)
 
 Training and inference code. Our method reconstructs one compact 4D Gaussian representation from synchronized, unposed multi-view videos in a feed-forward manner.
 
@@ -19,7 +19,7 @@ Each stage keeps the exact code it was trained with, so the three code folders o
 Tested on Linux x86_64 with Python 3.12 and PyTorch 2.10.0+cu128. Writing videos requires FFmpeg with `libx264`.
 
 ```bash
-git clone --single-branch https://github.com/MinShirley/Compact-and-Unified-Feed-Forward-4D-Gaussian-Splatting.git FF4DGS
+git clone --single-branch https://github.com/MinShirley/Compact-FF4DGS.git FF4DGS
 cd FF4DGS
 
 conda create --override-channels -c conda-forge --prefix "$PWD/.conda" --file conda-linux-64.lock
