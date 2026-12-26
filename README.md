@@ -1,6 +1,6 @@
 # Compact and Unified Feed-Forward 4D Gaussian Splatting
 
-[Project page](https://minshirley.github.io/Compact-and-Unified-Feed-Forward-4D-Gaussian-Splatting/) | [Paper](https://arxiv.org/abs/2612.40687) | [Checkpoint](https://huggingface.co/MinShirley/FF4DGS)
+[Project page](https://minshirley.github.io/Compact-and-Unified-Feed-Forward-4D-Gaussian-Splatting/) | [Paper](https://arxiv.org/abs/2612.40687) | [Checkpoint](https://huggingface.co/MinShirley/Compact-and-Unified-Feed-Forward-4D-Gaussian-Splatting)
 
 Training and inference code. Our method reconstructs one compact 4D Gaussian representation from synchronized, unposed multi-view videos in a feed-forward manner.
 
@@ -35,10 +35,10 @@ python -m pip install --no-build-isolation -r requirements-cuda-build.txt
 
 ## Checkpoints
 
-Our checkpoint, from [Hugging Face](https://huggingface.co/MinShirley/FF4DGS) (3.3 GB, weights only):
+Our checkpoint, from [Hugging Face](https://huggingface.co/MinShirley/Compact-and-Unified-Feed-Forward-4D-Gaussian-Splatting) (3.3 GB, weights only):
 
 ```bash
-hf download MinShirley/FF4DGS 20261117_044818_ddp4_seed2_from10k_nosh_5k_step1500.ckpt --local-dir assets/trained
+hf download MinShirley/Compact-and-Unified-Feed-Forward-4D-Gaussian-Splatting 20261117_044818_ddp4_seed2_from10k_nosh_5k_step1500.ckpt --local-dir assets/trained
 ```
 
 Pretrained weights of the components we build on:
