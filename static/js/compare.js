@@ -3,7 +3,7 @@
 (function () {
   'use strict';
   // point files come from Hugging Face; the copies next to this page are the fallback
-  var DATA = ['https://huggingface.co/MinShirley/FF4DGS/resolve/494244a609bc41b085bab70a2392c46a1ec9e8cd/project_page/', 'static/data/'], BG = [13 / 255, 16 / 255, 23 / 255], MAX_ANG = 25 * Math.PI / 180;
+  var DATA = ['https://huggingface.co/MinShirley/Compact-and-Unified-Feed-Forward-4D-Gaussian-Splatting/resolve/494244a609bc41b085bab70a2392c46a1ec9e8cd/project_page/', 'static/data/'], BG = [13 / 255, 16 / 255, 23 / 255], MAX_ANG = 25 * Math.PI / 180;
   var root = document.getElementById('viewer'), q = function (s) { return root.querySelector(s); };
   var canvas = q('canvas'), overlay = q('.v4d-overlay'), msg = q('.v4d-msg'), bar = q('.v4d-progress i'), hint = q('.v4d-hint');
   var slider = q('.v4d-time input'), timeOut = q('.v4d-time output'), playBtn = q('[data-act="play"]'), speedSel = q('[data-opt="speed"]'), sizeIn = q('[data-opt="size"]');
